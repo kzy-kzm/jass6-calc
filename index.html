@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JASS6 食違い・仕口のずれ 許容差計算ツール</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        /* 図面風グリッド背景 */
+        .blueprint-grid {
+            background-color: #0f172a;
+            background-image: 
+                linear-gradient(to right, rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        /* 数値入力の矢印を消して現場で打ちやすく */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            opacity: 1;
+        }
+        .tab-active {
+            background-color: #0f172a;
+            color: #ffffff;
+            box-shadow: 0 4px 6px -1px rgba(15, 23, 42, 0.2);
+        }
+        .tab-inactive {
+            background-color: #e2e8f0;
+            color: #475569;
+        }
+        .tab-inactive:hover {
+            background-color: #cbd5e1;
+        }
+    </style>
+</head>
+<body class="min-h-screen pb-12">
+
+    <!-- ヘッダー -->
+    <header class="bg-slate-900 text-white shadow-md sticky top-0 z-20">
+        <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-2.5">
+                <div class="bg-amber-500 text-slate-900 font-black text-xs px-2 py-1 rounded tracking-wider">JASS6</div>
+                <h1 class="text-base sm:text-lg font-bold tracking-tight">食違い・仕口のずれ 許容差計算</h1>
+            </div>
+            <span class="text-xs text-slate-400 hidden sm:inline">鉄骨工事 現場判定ツール</span>
+        </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-3 sm:px-4 pt-4 space-y-4">
+
+        <!-- タブ切り替え -->
+        <div class="grid grid-cols-2 gap-2 p-1 bg-slate-200 rounded-xl">
+            <button id="tab-butt" onclick="switchTab('butt')" class="tab-active py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1">
+                <span class="text-xs px-1.5 py-0.5 rounded bg-slate-700 text-amber-400">(11)</span>
+                <span>突合せ継手の食違い</span>
+            </button>
+            <button id="tab-connection" onclick="switchTab('connection')" class="tab-inactive py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1">
+                <span class="text-xs px-1.5 py-0.5 rounded bg-slate-300 text-slate-700">(12)</span>
+                <span>仕口のずれ</span>
+            </button>
+        </div>
+
+        <!-- 動的SVG図解エリア -->
+        <section class="rounded-2xl overflow-hidden shadow-lg border border-slate-700">
+            <div class="bg-slate-800 px-4 py-2 flex items-center justify-between border-b border-slate-700">
+                <span id="diagram-title" class="text-xs font-bold text-sky-400 tracking-wide">断面図プレビュー（突合せ継手）</span>
+                <span class="text-[11px] text-slate-400">色分けと下の解説が連動</span>
+            </div>
+            <div class="blueprint-grid w-full flex items-center justify-center p-2 sm:p-4">
+                <svg id="svg-diagram" viewBox="0 0 460 235" class="w-full h-auto max-h-64 select-none" aria-label="断面図">
+                    <!-- JSで動的に描画 -->
+                </svg>
+            </div>
+            <!-- SVG直下の色分け凡例バー -->
+            <div id="diagram-legend" class="bg-slate-900/95 px-3 py-2 border-t border-slate-700 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] font-bold">
+                <!-- JSで動的生成 -->
+            </div>
+        </section>
+
+        <!-- t1・t2・t3 の意味（超かんたん解説ガイド） -->
+        <section class="bg-slate-900 text-slate-100 rounded-2xl shadow-md border border-slate-700 overflow-hidden">
+            <button onclick="toggleGuide()" class="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-slate-800/80 transition-colors">
+                <span class="text-sm font-bold text-white flex items-center gap-2">
+                    <span class="bg-sky-500 text-slate-950 font-black text-[11px] px-2 py-0.5 rounded">超重要</span>
+                    <span>t₁・t₂・t₃ ってどの板のこと？（超かんたん解説）</span>
+                </span>
+                <svg id="guide-arrow" class="w-5 h-5 text-slate-400 transform transition-transform duration-200 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                </svg>
+            </button>
+            <div id="guide-content" class="px-4 pb-4 pt-2 border-t border-slate-800 space-y-2.5">
+                <!-- JSでタブに応じた解説を動的生成 -->
+            </div>
+        </section>
+
+        <!-- 判定バッジ（実測値e入力時に表示） -->
+        <div id="judgement-banner" class="hidden rounded-xl p-4 shadow-sm border-2 transition-all">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <div class="flex items-center space-x-3">
+                    <span id="judgement-icon" class="text-2xl"></span>
+                    <div>
+                        <p id="judgement-title" class="font-extrabold text-base sm:text-lg leading-tight"></p>
+                        <p id="judgement-desc" class="text-xs sm:text-sm font-medium mt-0.5"></p>
+                    </div>
+                </div>
+                <div class="text-right">
+                    <span class="text-[11px] font-bold opacity-75 block">実測値 e</span>
+                    <span id="judgement-value" class="text-xl font-black"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 許容差 結果カード -->
+        <section class="grid grid-cols-2 gap-3">
+            <!-- 管理許容差 -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 border-t-4 border-t-emerald-500">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">管理許容差</span>
+                    <span class="text-[10px] text-slate-400 font-semibold">目標基準</span>
+                </div>
+                <div class="flex items-baseline space-x-1 mt-2">
+                    <span id="res-control" class="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">-</span>
+                    <span class="text-sm font-bold text-slate-500">mm 以下</span>
+                </div>
+                <p id="res-control-sub" class="text-[11px] text-slate-500 mt-1.5 leading-snug"></p>
+            </div>
+
+            <!-- 限界許容差 -->
+            <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 border-t-4 border-t-amber-500">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded">限界許容差</span>
+                    <span class="text-[10px] text-slate-400 font-semibold">合格限界</span>
+                </div>
+                <div class="flex items-baseline space-x-1 mt-2">
+                    <span id="res-limit" class="text-3xl sm:text-4xl font-black text-slate-900 tracking-tight">-</span>
+                    <span class="text-sm font-bold text-slate-500">mm 以下</span>
+                </div>
+                <p id="res-limit-sub" class="text-[11px] text-slate-500 mt-1.5 leading-snug"></p>
+            </div>
+        </section>
+
+        <!-- 入力フォーム & プリセット -->
+        <section class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+                <h2 class="text-sm font-bold text-slate-800 flex items-center gap-1.5">
+                    <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                    板厚・実測値の入力
+                </h2>
+                <!-- プリセットボタン群（タブに応じて切替） -->
+                <div id="preset-container" class="flex flex-wrap gap-1.5">
+                    <!-- JSで動的生成 -->
+                </div>
+            </div>
+
+            <!-- 入力グリッド -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <!-- 板厚 t1（青系） -->
+                <div class="bg-blue-50/80 p-3 rounded-xl border-2 border-blue-200">
+                    <label for="input-t1" id="label-t1" class="flex items-center gap-1.5 text-xs font-extrabold text-blue-900 mb-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>
+                        板厚 t₁ (mm)
+                    </label>
+                    <input type="number" id="input-t1" value="18" min="1" max="150" step="0.5"
+                        class="w-full bg-white border border-blue-300 rounded-lg px-2.5 py-2 text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        oninput="calculate()">
+                </div>
+
+                <!-- 板厚 t2（シアン系） -->
+                <div class="bg-cyan-50/80 p-3 rounded-xl border-2 border-cyan-200">
+                    <label for="input-t2" id="label-t2" class="flex items-center gap-1.5 text-xs font-extrabold text-cyan-900 mb-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-cyan-500 inline-block"></span>
+                        板厚 t₂ (mm)
+                    </label>
+                    <input type="number" id="input-t2" value="18" min="1" max="150" step="0.5"
+                        class="w-full bg-white border border-cyan-300 rounded-lg px-2.5 py-2 text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                        oninput="calculate()">
+                </div>
+
+                <!-- 板厚 t3（アンバー/オレンジ系・仕口モードのみ表示） -->
+                <div id="field-t3" class="hidden bg-amber-50/90 p-3 rounded-xl border-2 border-amber-300">
+                    <label for="input-t3" class="flex items-center gap-1.5 text-xs font-extrabold text-amber-900 mb-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                        間の板 t₃ (mm)
+                    </label>
+                    <input type="number" id="input-t3" value="25" min="1" max="150" step="0.5"
+                        class="w-full bg-white border border-amber-400 rounded-lg px-2.5 py-2 text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        oninput="calculate()">
+                </div>
+
+                <!-- 実測値 e -->
+                <div class="bg-rose-50/70 p-3 rounded-xl border-2 border-rose-200 col-span-2 sm:col-span-1" id="field-e">
+                    <label for="input-e" id="label-e" class="flex items-center gap-1.5 text-xs font-extrabold text-rose-900 mb-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>
+                        実測ズレ e (任意)
+                    </label>
+                    <input type="number" id="input-e" placeholder="例: 1.5" min="0" max="50" step="0.1"
+                        class="w-full bg-white border border-rose-300 rounded-lg px-2.5 py-2 text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        oninput="calculate()">
+                </div>
+            </div>
+
+            <!-- 採用された板厚サマリーバー -->
+            <div class="bg-slate-100 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-700">
+                <div class="flex items-center gap-2">
+                    <span class="bg-slate-800 text-white px-2 py-0.5 rounded">採用 t</span>
+                    <span>薄い方 min(t₁, t₂) = <span id="summary-t" class="text-base text-slate-900 font-black">18</span> mm</span>
+                </div>
+                <div id="summary-cond" class="text-sky-700 bg-sky-100 px-2.5 py-1 rounded-full">
+                    条件：t &gt; 15 mm
+                </div>
+            </div>
+        </section>
+
+        <!-- 計算ステップ解説（アコーディオン） -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <button onclick="toggleSteps()" class="w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-slate-50 transition-colors">
+                <span class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                    <span class="w-6 h-6 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-black">?</span>
+                    計算ステップ・式の選び方を見る
+                </span>
+                <svg id="steps-arrow" class="w-5 h-5 text-slate-400 transform transition-transform duration-200 rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
+                </svg>
+            </button>
+            <div id="steps-content" class="px-4 pb-4 pt-1 border-t border-slate-100 space-y-2.5 text-sm text-slate-700">
+                <!-- JSで動的生成 -->
+            </div>
+        </section>
+
+        <!-- ワンポイント解説 -->
+        <section class="bg-slate-800 text-slate-100 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+            <h3 class="text-sm font-bold text-amber-400 flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"></path></svg>
+                現場での覚え方・ポイント
+            </h3>
+            <div class="grid sm:grid-cols-2 gap-3 text-xs leading-relaxed text-slate-300">
+                <div class="bg-slate-700/60 p-3 rounded-xl">
+                    <p class="font-bold text-white mb-1">① なぜ薄い方「min(t₁, t₂)」を使うの？</p>
+                    <p>上の板と下の板で厚みが違う場合でも、その接合部全体の安全をみるため、**薄い方の板厚 t を基準に固定**して判定します。</p>
+                </div>
+                <div class="bg-slate-700/60 p-3 rounded-xl">
+                    <p class="font-bold text-white mb-1">② 式の中の「かつ」の意味は？</p>
+                    <p>「t/6 かつ 4mm 以下」とは、**計算した分数の値**と**固定の上限値（4mm）**を比べて、**小さい方を超えるな**という意味です。</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        let currentTab = 'butt'; // 'butt' or 'connection'
+        let stepsOpen = true;
+        let guideOpen = true;
+
+        // プリセット定義
+        const presets = {
+            butt: [
+                { label: '両方 18mm', t1: 18, t2: 18, e: '' },
+                { label: '両方 12mm', t1: 12, t2: 12, e: '' },
+                { label: '16mm / 22mm', t1: 16, t2: 22, e: '' }
+            ],
+            connection: [
+                { label: '上10 / 間25 / 下16', t1: 10, t2: 16, t3: 25, e: '' },
+                { label: '上下20 / 間25', t1: 20, t2: 20, t3: 25, e: '' },
+                { label: '上下20 / 間20', t1: 20, t2: 20, t3: 20, e: '' }
+            ]
+        };
+
+        // タブ切替
+        function switchTab(tab) {
+            currentTab = tab;
+            const tabButt = document.getElementById('tab-butt');
+            const tabConn = document.getElementById('tab-connection');
+            const fieldT3 = document.getElementById('field-t3');
+            const fieldE = document.getElementById('field-e');
+            const labelT1 = document.getElementById('label-t1');
+            const labelT2 = document.getElementById('label-t2');
+            const labelE = document.getElementById('label-e');
+            const diagramTitle = document.getElementById('diagram-title');
+
+            if (tab === 'butt') {
+                tabButt.className = 'tab-active py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1';
+                tabConn.className = 'tab-inactive py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1';
+                fieldT3.classList.add('hidden');
+                fieldE.className = 'bg-rose-50/70 p-3 rounded-xl border-2 border-rose-200 col-span-2 sm:col-span-2';
+                labelT1.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>左の板 t₁ (mm)';
+                labelT2.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-cyan-500 inline-block"></span>右の板 t₂ (mm)';
+                labelE.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>実測の食違い e (任意)';
+                diagramTitle.textContent = '断面図プレビュー（(11) 突合せ継手の食違い）';
+                document.getElementById('input-t1').value = 18;
+                document.getElementById('input-t2').value = 18;
+                document.getElementById('input-e').value = '';
+            } else {
+                tabConn.className = 'tab-active py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1';
+                tabButt.className = 'tab-inactive py-3 px-2 rounded-lg text-sm sm:text-base font-bold transition-all duration-150 flex flex-col sm:flex-row items-center justify-center gap-1';
+                fieldT3.classList.remove('hidden');
+                fieldE.className = 'bg-rose-50/70 p-3 rounded-xl border-2 border-rose-200 col-span-2 sm:col-span-1';
+                labelT1.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-blue-600 inline-block"></span>上の板 t₁ (mm)';
+                labelT2.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-cyan-500 inline-block"></span>下の板 t₂ (mm)';
+                labelE.innerHTML = '<span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>実測の芯ズレ e (任意)';
+                diagramTitle.textContent = '断面図プレビュー（(12) 仕口のずれ）';
+                document.getElementById('input-t1').value = 10;
+                document.getElementById('input-t2').value = 16;
+                document.getElementById('input-t3').value = 25;
+                document.getElementById('input-e').value = '';
+            }
+            renderGuide();
+            renderPresets();
+            calculate();
+        }
+
+        // t1・t2・t3 超かんたん解説ガイド＆凡例バー描画
+        function renderGuide() {
+            const legend = document.getElementById('diagram-legend');
+            const content = document.getElementById('guide-content');
+
+            if (currentTab === 'butt') {
+                legend.innerHTML = `
+                    <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span>t₁：左の板</span>
+                    <span class="flex items-center gap-1.5 text-cyan-300"><span class="w-2.5 h-2.5 rounded-sm bg-cyan-400"></span>t₂：右の板</span>
+                    <span class="flex items-center gap-1.5 text-rose-400"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>e：食違い</span>
+                `;
+                content.innerHTML = `
+                    <div class="grid sm:grid-cols-2 gap-2 text-xs">
+                        <div class="bg-blue-950/60 border border-blue-500/40 rounded-xl p-2.5 flex items-start gap-2">
+                            <span class="bg-blue-600 text-white font-black px-2 py-0.5 rounded shrink-0">t₁</span>
+                            <div>
+                                <p class="font-bold text-blue-300">片側の板の厚み（左の板）</p>
+                                <p class="text-slate-300 mt-0.5">突き合わせて溶接する2枚のうち、片方の板厚です。</p>
+                            </div>
+                        </div>
+                        <div class="bg-cyan-950/60 border border-cyan-500/40 rounded-xl p-2.5 flex items-start gap-2">
+                            <span class="bg-cyan-500 text-slate-950 font-black px-2 py-0.5 rounded shrink-0">t₂</span>
+                            <div>
+                                <p class="font-bold text-cyan-300">もう片側の板の厚み（右の板）</p>
+                                <p class="text-slate-300 mt-0.5">突き合わせて溶接する相手の板厚です。</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-slate-800 border border-slate-600 rounded-xl p-2.5 text-xs flex items-center gap-2.5">
+                        <span class="bg-white text-slate-900 font-black px-2 py-0.5 rounded shrink-0">t</span>
+                        <p class="text-slate-200"><strong class="text-white">t = min(t₁, t₂)</strong> ＝ 2枚のうち <strong class="text-sky-300 underline decoration-sky-500/60">薄い方の厚み</strong> を使って許容差を計算します。</p>
+                    </div>
+                `;
+            } else {
+                legend.innerHTML = `
+                    <span class="flex items-center gap-1.5 text-blue-400"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span>t₁：上の板</span>
+                    <span class="flex items-center gap-1.5 text-cyan-300"><span class="w-2.5 h-2.5 rounded-sm bg-cyan-400"></span>t₂：下の板</span>
+                    <span class="flex items-center gap-1.5 text-amber-400"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>t₃：間の板（ダイアフラム等）</span>
+                    <span class="flex items-center gap-1.5 text-rose-400"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500"></span>e：芯ズレ</span>
+                `;
+                content.innerHTML = `
+                    <div class="grid sm:grid-cols-3 gap-2 text-xs">
+                        <div class="bg-blue-950/60 border border-blue-500/40 rounded-xl p-2.5 flex items-start gap-2">
+                            <span class="bg-blue-600 text-white font-black px-2 py-0.5 rounded shrink-0">t₁</span>
+                            <div>
+                                <p class="font-bold text-blue-300">上側の板（挟む側）</p>
+                                <p class="text-slate-300 mt-0.5">梁フランジ・スチフナ等</p>
+                            </div>
+                        </div>
+                        <div class="bg-cyan-950/60 border border-cyan-500/40 rounded-xl p-2.5 flex items-start gap-2">
+                            <span class="bg-cyan-500 text-slate-950 font-black px-2 py-0.5 rounded shrink-0">t₂</span>
+                            <div>
+                                <p class="font-bold text-cyan-300">下側の板（挟む側）</p>
+                                <p class="text-slate-300 mt-0.5">梁フランジ・スチフナ等</p>
+                            </div>
+                        </div>
+                        <div class="bg-amber-950/60 border border-amber-500/50 rounded-xl p-2.5 flex items-start gap-2">
+                            <span class="bg-amber-500 text-slate-950 font-black px-2 py-0.5 rounded shrink-0">t₃</span>
+                            <div>
+                                <p class="font-bold text-amber-300">真ん中の板（挟まれる側）</p>
+                                <p class="text-slate-300 mt-0.5">通しダイアフラム・柱フランジ等</p>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="bg-slate-800 border border-slate-600 rounded-xl p-2.5 text-xs flex items-start gap-2.5">
+                        <span class="bg-white text-slate-900 font-black px-2 py-0.5 rounded shrink-0 mt-0.5">t</span>
+                        <p class="text-slate-200 leading-relaxed">
+                            <strong class="text-white">t = min(t₁, t₂)</strong> ＝ 上下の板（<span class="text-blue-300 font-bold">t₁</span> と <span class="text-cyan-300 font-bold">t₂</span>）のうち <strong class="text-sky-300 underline decoration-sky-500/60">薄い方の厚み</strong> です。<br>
+                            <span class="text-amber-300 font-bold">※ t₃（間の板）は「どちらの式を使うか」を比べる相手であり、min(t₁, t₂) には入れません！</span>
+                        </p>
+                    </div>
+                `;
+            }
+        }
+
+        // プリセットボタン描画
+        function renderPresets() {
+            const container = document.getElementById('preset-container');
+            container.innerHTML = '';
+            presets[currentTab].forEach(p => {
+                const btn = document.createElement('button');
+                btn.className = 'text-xs font-bold bg-slate-100 hover:bg-sky-100 hover:text-sky-800 text-slate-700 border border-slate-300 px-2.5 py-1.5 rounded-lg transition-colors';
+                btn.textContent = p.label;
+                btn.onclick = () => {
+                    document.getElementById('input-t1').value = p.t1;
+                    document.getElementById('input-t2').value = p.t2;
+                    if (currentTab === 'connection') {
+                        document.getElementById('input-t3').value = p.t3;
+                    }
+                    document.getElementById('input-e').value = p.e;
+                    calculate();
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        // 小数点フォーマット（最大2桁、不要な0は省略）
+        function fmt(num) {
+            return Number(num.toFixed(2)).toString();
+        }
+
+        // 計算＆表示更新
+        function calculate() {
+            const t1 = Math.max(0.1, parseFloat(document.getElementById('input-t1').value) || 0);
+            const t2 = Math.max(0.1, parseFloat(document.getElementById('input-t2').value) || 0);
+            const t3 = Math.max(0.1, parseFloat(document.getElementById('input-t3').value) || 0);
+            const eRaw = document.getElementById('input-e').value;
+            const hasE = eRaw !== '' && !isNaN(parseFloat(eRaw));
+            const eVal = hasE ? Math.max(0, parseFloat(eRaw)) : null;
+
+            const t = Math.min(t1, t2);
+            document.getElementById('summary-t').textContent = fmt(t);
+
+            let control, limit, condText, controlSub, limitSub, stepsHtml;
+
+            if (currentTab === 'butt') {
+                // (11) 突合せ継手の食違い
+                if (t <= 15) {
+                    control = 1.0;
+                    limit = 1.5;
+                    condText = '条件：t ≦ 15 mm';
+                    controlSub = '固定値 1.0 mm';
+                    limitSub = '固定値 1.5 mm';
+                    stepsHtml = `
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 1</span><p>板厚 t₁=${fmt(t1)}mm、t₂=${fmt(t2)}mm のうち薄い方を採用 → <strong>t = ${fmt(t)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 2</span><p>t = ${fmt(t)} mm は <strong>15 mm 以下</strong> のため、固定基準を適用</p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-emerald-100 text-emerald-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">結果</span><p>管理許容差：<strong>1.0 mm 以下</strong> ／ 限界許容差：<strong>1.5 mm 以下</strong></p></div>
+                    `;
+                } else {
+                    const cCalc = t / 15;
+                    const lCalc = t / 10;
+                    control = Math.min(cCalc, 2.0);
+                    limit = Math.min(lCalc, 3.0);
+                    condText = '条件：t ＞ 15 mm';
+                    controlSub = `t/15 = ${fmt(cCalc)}mm と 2mm の小さい方`;
+                    limitSub = `t/10 = ${fmt(lCalc)}mm と 3mm の小さい方`;
+                    stepsHtml = `
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 1</span><p>薄い方の板厚を採用 → <strong>t = ${fmt(t)} mm</strong>（15mm超の式を使用）</p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-emerald-100 text-emerald-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">管理</span><p>t/15 = ${fmt(t)}/15 = <strong>${fmt(cCalc)}mm</strong> と <strong>2mm</strong> を比較 → 小さい方 <strong>${fmt(control)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-amber-100 text-amber-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">限界</span><p>t/10 = ${fmt(t)}/10 = <strong>${fmt(lCalc)}mm</strong> と <strong>3mm</strong> を比較 → 小さい方 <strong>${fmt(limit)} mm</strong></p></div>
+                    `;
+                }
+                drawButtSVG(t1, t2, hasE ? eVal : 2.5, hasE);
+            } else {
+                // (12) 仕口のずれ
+                if (t >= t3) {
+                    const cCalc = (2 * t) / 15;
+                    const lCalc = t / 5;
+                    control = Math.min(cCalc, 3.0);
+                    limit = Math.min(lCalc, 4.0);
+                    condText = `条件：t (${fmt(t)}) ≧ t₃ (${fmt(t3)})`;
+                    controlSub = `2t/15 = ${fmt(cCalc)}mm と 3mm の小さい方`;
+                    limitSub = `t/5 = ${fmt(lCalc)}mm と 4mm の小さい方`;
+                    stepsHtml = `
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 1</span><p>上下（t₁=${fmt(t1)}, t₂=${fmt(t2)}）の薄い方を採用 → <strong>t = ${fmt(t)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 2</span><p>t (${fmt(t)}mm) と 間の板 t₃ (${fmt(t3)}mm) を比較 → <strong>t ≧ t₃</strong> の段を適用</p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-emerald-100 text-emerald-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">管理</span><p>2t/15 = ${fmt(2*t)}/15 = <strong>${fmt(cCalc)}mm</strong> と <strong>3mm</strong> を比較 → 小さい方 <strong>${fmt(control)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-amber-100 text-amber-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">限界</span><p>t/5 = ${fmt(t)}/5 = <strong>${fmt(lCalc)}mm</strong> と <strong>4mm</strong> を比較 → 小さい方 <strong>${fmt(limit)} mm</strong></p></div>
+                    `;
+                } else {
+                    const cCalc = t / 6;
+                    const lCalc = t / 4;
+                    control = Math.min(cCalc, 4.0);
+                    limit = Math.min(lCalc, 5.0);
+                    condText = `条件：t (${fmt(t)}) ＜ t₃ (${fmt(t3)})`;
+                    controlSub = `t/6 = ${fmt(cCalc)}mm と 4mm の小さい方`;
+                    limitSub = `t/4 = ${fmt(lCalc)}mm と 5mm の小さい方`;
+                    stepsHtml = `
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 1</span><p>上下（t₁=${fmt(t1)}, t₂=${fmt(t2)}）の薄い方を採用 → <strong>t = ${fmt(t)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-slate-200 text-slate-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">Step 2</span><p>t (${fmt(t)}mm) と 間の板 t₃ (${fmt(t3)}mm) を比較 → <strong>t ＜ t₃</strong> の段を適用</p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-emerald-100 text-emerald-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">管理</span><p>t/6 = ${fmt(t)}/6 = <strong>${fmt(cCalc)}mm</strong> と <strong>4mm</strong> を比較 → 小さい方 <strong>${fmt(control)} mm</strong></p></div>
+                        <div class="flex items-start gap-2.5"><span class="bg-amber-100 text-amber-800 font-bold text-xs px-2 py-0.5 rounded shrink-0">限界</span><p>t/4 = ${fmt(t)}/4 = <strong>${fmt(lCalc)}mm</strong> と <strong>5mm</strong> を比較 → 小さい方 <strong>${fmt(limit)} mm</strong></p></div>
+                    `;
+                }
+                drawConnectionSVG(t1, t2, t3, hasE ? eVal : 3.0, hasE);
+            }
+
+            // 数値カード更新
+            document.getElementById('res-control').textContent = fmt(control);
+            document.getElementById('res-control-sub').textContent = controlSub;
+            document.getElementById('res-limit').textContent = fmt(limit);
+            document.getElementById('res-limit-sub').textContent = limitSub;
+            document.getElementById('summary-cond').textContent = condText;
+            document.getElementById('steps-content').innerHTML = stepsHtml;
+
+            // 合否判定バナー
+            const banner = document.getElementById('judgement-banner');
+            if (!hasE) {
+                banner.classList.add('hidden');
+            } else {
+                banner.classList.remove('hidden');
+                document.getElementById('judgement-value').textContent = `${fmt(eVal)} mm`;
+                const icon = document.getElementById('judgement-icon');
+                const title = document.getElementById('judgement-title');
+                const desc = document.getElementById('judgement-desc');
+
+                if (eVal <= control) {
+                    banner.className = 'rounded-xl p-4 shadow-sm border-2 bg-emerald-50 border-emerald-500 text-emerald-900';
+                    icon.textContent = '✅';
+                    title.textContent = '管理許容差クリア（合格）';
+                    desc.textContent = `目標基準（${fmt(control)}mm以下）に収まっています。`;
+                } else if (eVal <= limit) {
+                    banner.className = 'rounded-xl p-4 shadow-sm border-2 bg-amber-50 border-amber-500 text-amber-900';
+                    icon.textContent = '⚠️';
+                    title.textContent = '管理オーバー・限界内（要注意）';
+                    desc.textContent = `管理基準（${fmt(control)}mm）は超過していますが、限界値（${fmt(limit)}mm）以内です。`;
+                } else {
+                    banner.className = 'rounded-xl p-4 shadow-sm border-2 bg-red-50 border-red-500 text-red-900';
+                    icon.textContent = '🚨';
+                    title.textContent = '限界許容差オーバー（手直し・検討対象）';
+                    desc.textContent = `限界値（${fmt(limit)}mm）を超えています。施工管理・設計者へ確認してください。`;
+                }
+            }
+        }
+
+        // (11) 突合せ継手のSVG描画
+        function drawButtSVG(t1, t2, eDisp, isRealE) {
+            const svg = document.getElementById('svg-diagram');
+            const scale = Math.min(2.2, 66 / Math.max(t1, t2, 15));
+            const h1 = Math.max(22, t1 * scale);
+            const h2 = Math.max(22, t2 * scale);
+            const shift = Math.min(34, Math.max(10, eDisp * 4.5)); // 視覚的にわかりやすく誇張表示
+
+            const centerY = 122;
+            const y1 = centerY - h1 / 2;
+            const y2 = centerY - h2 / 2 - shift * 0.65;
+
+            const c1 = y1 + h1 / 2;
+            const c2 = y2 + h2 / 2;
+
+            const eLabel = isRealE ? `食違い e = ${fmt(eDisp)}mm` : '食違い e';
+
+            svg.innerHTML = `
+                <!-- 左の板 t1（青系） -->
+                <rect x="35" y="${y1}" width="175" height="${h1}" fill="#1d4ed8" fill-opacity="0.75" stroke="#60a5fa" stroke-width="2.5" rx="3"/>
+                <text x="122" y="${y1 + h1/2 + 5}" fill="#ffffff" font-size="13" font-weight="800" text-anchor="middle">t₁ = ${fmt(t1)}mm</text>
+                <!-- t1 引き出しラベル -->
+                <line x1="85" y1="${y1}" x2="72" y2="${y1 - 20}" stroke="#60a5fa" stroke-width="1.5"/>
+                <text x="68" y="${y1 - 25}" fill="#93c5fd" font-size="12" font-weight="800" text-anchor="middle">t₁（左の板）</text>
+
+                <!-- 右の板 t2（シアン系） -->
+                <rect x="250" y="${y2}" width="175" height="${h2}" fill="#0891b2" fill-opacity="0.75" stroke="#22d3ee" stroke-width="2.5" rx="3"/>
+                <text x="338" y="${y2 + h2/2 + 5}" fill="#ffffff" font-size="13" font-weight="800" text-anchor="middle">t₂ = ${fmt(t2)}mm</text>
+                <!-- t2 引き出しラベル -->
+                <line x1="375" y1="${y2}" x2="388" y2="${y2 - 20}" stroke="#22d3ee" stroke-width="1.5"/>
+                <text x="392" y="${y2 - 25}" fill="#67e8f9" font-size="12" font-weight="800" text-anchor="middle">t₂（右の板）</text>
+
+                <!-- 溶接ビード表現 -->
+                <polygon points="210,${y1} 250,${y2} 250,${y2+h2} 210,${y1+h1}" fill="#38bdf8" fill-opacity="0.3" stroke="#bae6fd" stroke-width="1.5" stroke-dasharray="3,2"/>
+
+                <!-- 中心線 -->
+                <line x1="20" y1="${c1}" x2="230" y2="${c1}" stroke="#60a5fa" stroke-width="1.8" stroke-dasharray="6,4"/>
+                <line x1="230" y1="${c2}" x2="440" y2="${c2}" stroke="#22d3ee" stroke-width="1.8" stroke-dasharray="6,4"/>
+
+                <!-- 食違い e 寸法線（ローズ系） -->
+                <line x1="230" y1="42" x2="230" y2="${c2}" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="3,2"/>
+                <line x1="230" y1="${c2}" x2="230" y2="${c1}" stroke="#f43f5e" stroke-width="4"/>
+                <circle cx="230" cy="${c1}" r="3.5" fill="#60a5fa"/>
+                <circle cx="230" cy="${c2}" r="3.5" fill="#22d3ee"/>
+
+                <rect x="160" y="16" width="140" height="25" rx="12.5" fill="#f43f5e"/>
+                <text x="230" y="33" fill="#ffffff" font-size="12" font-weight="800" text-anchor="middle">${eLabel}</text>
+
+                <!-- 下部ルール注記 -->
+                <text x="230" y="216" fill="#e2e8f0" font-size="12.5" font-weight="800" text-anchor="middle">基準板厚 t = min(t₁, t₂) = ${fmt(Math.min(t1, t2))} mm（薄い方）</text>
+            `;
+        }
+
+        // (12) 仕口のずれのSVG描画
+        function drawConnectionSVG(t1, t2, t3, eDisp, isRealE) {
+            const svg = document.getElementById('svg-diagram');
+            const scale = Math.min(2.0, 48 / Math.max(t1, t2, t3, 18));
+            const w1 = Math.max(20, t1 * scale);
+            const w2 = Math.max(20, t2 * scale);
+            const h3 = Math.max(24, t3 * scale);
+
+            const shift = Math.min(38, Math.max(10, eDisp * 4.5)); // 下の板を右にズラして表現
+            const centerX = 215;
+            const midY = 116;
+
+            const x1 = centerX - w1 / 2;
+            const x2 = centerX - w2 / 2 + shift;
+
+            const c1 = x1 + w1 / 2;
+            const c2 = x2 + w2 / 2;
+
+            const eLabel = isRealE ? `芯ズレ e = ${fmt(eDisp)}mm` : 'ズレ量 e（中心線の差）';
+
+            svg.innerHTML = `
+                <!-- 間に挟まる横板 t3（アンバー/オレンジ系） -->
+                <rect x="35" y="${midY - h3/2}" width="390" height="${h3}" fill="#d97706" fill-opacity="0.72" stroke="#fbbf24" stroke-width="2.5" rx="3"/>
+                <text x="415" y="${midY + 5}" fill="#ffffff" font-size="12.5" font-weight="800" text-anchor="end">t₃ = ${fmt(t3)}mm</text>
+                <!-- t3 引き出しラベル -->
+                <text x="415" y="${midY - h3/2 - 8}" fill="#fcd34d" font-size="11.5" font-weight="800" text-anchor="end">t₃（間・ダイアフラム等）</text>
+
+                <!-- 上の板 t1（青系） -->
+                <rect x="${x1}" y="20" width="${w1}" height="${midY - h3/2 - 20}" fill="#1d4ed8" fill-opacity="0.82" stroke="#60a5fa" stroke-width="2.5"/>
+                <line x1="${x1}" y1="48" x2="${x1 - 16}" y2="48" stroke="#60a5fa" stroke-width="1.5"/>
+                <text x="${x1 - 20}" y="44" fill="#93c5fd" font-size="12" font-weight="800" text-anchor="end">t₁（上）</text>
+                <text x="${x1 - 20}" y="61" fill="#ffffff" font-size="13" font-weight="800" text-anchor="end">${fmt(t1)} mm</text>
+
+                <!-- 下の板 t2（シアン系） -->
+                <rect x="${x2}" y="${midY + h3/2}" width="${w2}" height="${202 - (midY + h3/2)}" fill="#0891b2" fill-opacity="0.82" stroke="#22d3ee" stroke-width="2.5"/>
+                <line x1="${x2 + w2}" y1="176" x2="${x2 + w2 + 16}" y2="176" stroke="#22d3ee" stroke-width="1.5"/>
+                <text x="${x2 + w2 + 20}" y="172" fill="#67e8f9" font-size="12" font-weight="800" text-anchor="start">t₂（下）</text>
+                <text x="${x2 + w2 + 20}" y="189" fill="#ffffff" font-size="13" font-weight="800" text-anchor="start">${fmt(t2)} mm</text>
+
+                <!-- 上下の中心線（芯） -->
+                <line x1="${c1}" y1="10" x2="${c1}" y2="${midY + h3/2 + 28}" stroke="#60a5fa" stroke-width="2" stroke-dasharray="5,3"/>
+                <line x1="${c2}" y1="${midY - h3/2 - 28}" x2="${c2}" y2="210" stroke="#22d3ee" stroke-width="2" stroke-dasharray="5,3"/>
+
+                <!-- 芯ズレ e 矢印・ハイライト（ローズ系） -->
+                <line x1="${c1}" y1="${midY}" x2="${c2}" y2="${midY}" stroke="#f43f5e" stroke-width="5"/>
+                <circle cx="${c1}" cy="${midY}" r="4.5" fill="#60a5fa" stroke="#ffffff" stroke-width="1"/>
+                <circle cx="${c2}" cy="${midY}" r="4.5" fill="#22d3ee" stroke="#ffffff" stroke-width="1"/>
+
+                <!-- e ラベル -->
+                <rect x="255" y="16" width="165" height="25" rx="12.5" fill="#f43f5e"/>
+                <text x="337" y="33" fill="#ffffff" font-size="11.5" font-weight="800" text-anchor="middle">${eLabel}</text>
+
+                <!-- 下部ルール注記 -->
+                <text x="115" y="220" fill="#e2e8f0" font-size="11.5" font-weight="800" text-anchor="middle">基準 t = min(t₁, t₂) = ${fmt(Math.min(t1, t2))} mm</text>
+            `;
+        }
+
+        // 解説ガイド開閉
+        function toggleGuide() {
+            guideOpen = !guideOpen;
+            const content = document.getElementById('guide-content');
+            const arrow = document.getElementById('guide-arrow');
+            if (guideOpen) {
+                content.classList.remove('hidden');
+                arrow.classList.add('rotate-180');
+            } else {
+                content.classList.add('hidden');
+                arrow.classList.remove('rotate-180');
+            }
+        }
+
+        // アコーディオン開閉
+        function toggleSteps() {
+            stepsOpen = !stepsOpen;
+            const content = document.getElementById('steps-content');
+            const arrow = document.getElementById('steps-arrow');
+            if (stepsOpen) {
+                content.classList.remove('hidden');
+                arrow.classList.add('rotate-180');
+            } else {
+                content.classList.add('hidden');
+                arrow.classList.remove('rotate-180');
+            }
+        }
+
+        // 初期化
+        window.onload = () => {
+            switchTab('connection'); // 仕口タブをデフォルト表示
+        };
+    </script>
+</body>
+</html>
